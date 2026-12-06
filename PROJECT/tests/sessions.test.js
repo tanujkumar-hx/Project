@@ -1,19 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { resetDb } = require('../src/lib/db');
+const { resetDb, closeDb } = require('../src/lib/db');
 const {
   createSession,
   getSessionByCode,
   joinSession,
   recordSubmission,
   getSessionRoster,
-  getAllSessions
+  getAllSessions,
+  completeSessionForAttendee
 } = require('../src/lib/sessions');
 
-test('Session & Attendance Management handles session creation, student join, and live progress', () => {
-  resetDb();
+test('Session & Attendance Management handles session creation, student join, and live progress', async () => {
+  await resetDb();
 
-  const session = createSession({
+  const session = await createSession({
     title: 'OS Midterm Assessment',
     topic: 'Operating Systems',
     questionLimit: 10,
@@ -26,17 +27,17 @@ test('Session & Attendance Management handles session creation, student join, an
   assert.strictEqual(session.question_limit, 10);
   assert.strictEqual(session.mode, 'exam');
 
-  const fetched = getSessionByCode(session.code);
+  const fetched = await getSessionByCode(session.code);
   assert.strictEqual(fetched.id, session.id);
 
   // Student joins
-  const attendee = joinSession(session.code, 'Elena Rostova');
+  const attendee = await joinSession(session.code, 'Elena Rostova');
   assert.ok(attendee.id);
   assert.strictEqual(attendee.student_name, 'Elena Rostova');
   assert.strictEqual(attendee.session_id, session.id);
 
   // Student submits answer
-  recordSubmission({
+  await recordSubmission({
     attendeeId: attendee.id,
     questionId: 'os-1',
     studentAnswer: 'Linear ordering',
@@ -46,12 +47,17 @@ test('Session & Attendance Management handles session creation, student join, an
   });
 
   // Verify live roster
-  const roster = getSessionRoster(session.id);
+  const roster = await getSessionRoster(session.id);
   assert.strictEqual(roster.length, 1);
   assert.strictEqual(roster[0].student_name, 'Elena Rostova');
   assert.strictEqual(roster[0].answered_count, 1);
   assert.strictEqual(roster[0].score, 100);
 
-  const all = getAllSessions();
+  const completed = await completeSessionForAttendee(attendee.id);
+  assert.strictEqual(completed.status, 'completed');
+
+  const all = await getAllSessions();
   assert.strictEqual(all.length, 1);
+
+  await closeDb();
 });

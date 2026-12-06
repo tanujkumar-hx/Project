@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const { createServer } = require('../src/server');
-const { resetDb } = require('../src/lib/db');
+const { resetDb, closeDb } = require('../src/lib/db');
+const { seedDatabaseIfEmpty } = require('../src/lib/questions');
 
 function request(server, path, options = {}) {
   return new Promise((resolve, reject) => {
@@ -41,7 +42,8 @@ function request(server, path, options = {}) {
 }
 
 test('HTTP API Server handles topics, session creation, student join, and diagnosis', async () => {
-  resetDb();
+  await resetDb();
+  await seedDatabaseIfEmpty();
   const app = createServer();
   await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
 
@@ -109,5 +111,6 @@ test('HTTP API Server handles topics, session creation, student join, and diagno
     assert.strictEqual(rosterRes.data.roster[0].student_name, 'Alex Rivera');
   } finally {
     app.close();
+    await closeDb();
   }
 });

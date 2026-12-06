@@ -8,3 +8,5 @@ services:
     envVars:
       - key: ADMIN_PASSCODE
         value: admin123
+      - key: MONGODB_URI
+        sync: false

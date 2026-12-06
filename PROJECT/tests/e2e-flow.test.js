@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const { createServer } = require('../src/server');
-const { resetDb } = require('../src/lib/db');
+const { resetDb, closeDb } = require('../src/lib/db');
+const { seedDatabaseIfEmpty } = require('../src/lib/questions');
 
 function request(server, path, options = {}) {
   return new Promise((resolve, reject) => {
@@ -41,7 +42,8 @@ function request(server, path, options = {}) {
 }
 
 test('End-to-End User Journey: Admin setup, multiple student attendees, live telemetry, and AI diagnosis', async () => {
-  resetDb();
+  await resetDb();
+  await seedDatabaseIfEmpty();
   const app = createServer();
   await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
 
@@ -138,5 +140,6 @@ test('End-to-End User Journey: Admin setup, multiple student attendees, live tel
     assert.ok(aiGenRes.data.question.misconception_key);
   } finally {
     app.close();
+    await closeDb();
   }
 });

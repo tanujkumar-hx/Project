@@ -1,4 +1,4 @@
-const { getDb, saveDb } = require('./db');
+const { getCollection } = require('./db');
 const { SEED_QUESTIONS } = require('./seed-questions');
 
 const TOPICS = [
@@ -16,52 +16,81 @@ const TOPICS = [
   'Programming in C & Python'
 ];
 
-function seedDatabaseIfEmpty() {
-  const db = getDb();
-  if (!db.questions || db.questions.length === 0) {
-    db.questions = JSON.parse(JSON.stringify(SEED_QUESTIONS));
-    saveDb(db);
-    return;
+let seedInFlightPromise = null;
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function seedDatabaseIfEmpty() {
+  if (seedInFlightPromise) {
+    return seedInFlightPromise;
   }
 
-  // Merge any newly added seed questions into existing databases without overwriting user custom questions
-  const existingIds = new Set(db.questions.map(q => q.id));
-  const missingSeeds = SEED_QUESTIONS.filter(q => !existingIds.has(q.id));
-  if (missingSeeds.length > 0) {
-    db.questions.push(...JSON.parse(JSON.stringify(missingSeeds)));
-    saveDb(db);
-  }
+  seedInFlightPromise = (async () => {
+    const col = await getCollection('questions');
+    const existingCount = await col.countDocuments();
+
+    if (existingCount === 0) {
+      await col.insertMany(SEED_QUESTIONS.map(q => ({ ...q })));
+      return;
+    }
+
+    // Merge any newly added seed questions into existing databases without overwriting user custom questions
+    const existingDocs = await col.find({}, { projection: { id: 1, _id: 0 } }).toArray();
+    const existingIds = new Set(existingDocs.map(q => q.id));
+    const missingSeeds = SEED_QUESTIONS.filter(q => !existingIds.has(q.id));
+    if (missingSeeds.length > 0) {
+      await col.insertMany(missingSeeds.map(q => ({ ...q })));
+    }
+  })().finally(() => {
+    seedInFlightPromise = null;
+  });
+
+  return seedInFlightPromise;
 }
 
 function getTopics() {
   return TOPICS;
 }
 
-function getAllQuestions() {
-  seedDatabaseIfEmpty();
-  const db = getDb();
-  return db.questions;
+async function getAllQuestions() {
+  await seedDatabaseIfEmpty();
+  const col = await getCollection('questions');
+  return await col.find({}, { projection: { _id: 0 } }).toArray();
 }
 
-function getQuestionsByTopic(topic, limit = null) {
-  seedDatabaseIfEmpty();
-  const db = getDb();
-  let filtered = db.questions.filter(q => q.topic.toLowerCase() === topic.toLowerCase());
+async function getQuestionsByTopic(topic, limit = null) {
+  await seedDatabaseIfEmpty();
+  const col = await getCollection('questions');
+  const filter = {
+    topic: { $regex: `^${escapeRegExp(topic)}$`, $options: 'i' }
+  };
+  let cursor = col.find(filter, { projection: { _id: 0 } });
   if (limit && Number.isInteger(limit) && limit > 0) {
-    filtered = filtered.slice(0, limit);
+    cursor = cursor.limit(limit);
   }
-  return filtered;
+  return await cursor.toArray();
 }
 
-function getQuestionById(id) {
-  seedDatabaseIfEmpty();
-  const db = getDb();
-  return db.questions.find(q => q.id === id) || null;
+async function getQuestionById(id) {
+  await seedDatabaseIfEmpty();
+  const col = await getCollection('questions');
+  return await col.findOne({ id }, { projection: { _id: 0 } });
 }
 
-function addCustomQuestion(questionData) {
-  seedDatabaseIfEmpty();
-  const db = getDb();
+async function getQuestionsByIds(ids = []) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  await seedDatabaseIfEmpty();
+  const col = await getCollection('questions');
+  const docs = await col.find({ id: { $in: ids } }, { projection: { _id: 0 } }).toArray();
+  const byId = new Map(docs.map(q => [q.id, q]));
+  return ids.map(id => byId.get(id)).filter(Boolean);
+}
+
+async function addCustomQuestion(questionData) {
+  await seedDatabaseIfEmpty();
+  const col = await getCollection('questions');
   const newQuestion = {
     id: questionData.id || `custom-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     topic: questionData.topic,
@@ -74,8 +103,7 @@ function addCustomQuestion(questionData) {
     core_concept: questionData.core_concept || '',
     code_snippet: questionData.code_snippet || ''
   };
-  db.questions.push(newQuestion);
-  saveDb(db);
+  await col.insertOne({ ...newQuestion });
   return newQuestion;
 }
 
@@ -86,5 +114,6 @@ module.exports = {
   getAllQuestions,
   getQuestionsByTopic,
   getQuestionById,
+  getQuestionsByIds,
   addCustomQuestion
 };

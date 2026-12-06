@@ -1,4 +1,4 @@
-const { getDb, saveDb } = require('./db');
+const { getCollection } = require('./db');
 const { getQuestionsByTopic, getAllQuestions } = require('./questions');
 
 function generateSessionCode() {
@@ -10,19 +10,19 @@ function generateSessionCode() {
   return `CS-${rand}`;
 }
 
-function createSession({ title, topic, questionLimit = 10, timeLimitMinutes = 30, mode = 'practice', customQuestions = null }) {
-  const db = getDb();
+async function createSession({ title, topic, questionLimit = 10, timeLimitMinutes = 30, mode = 'practice', customQuestions = null }) {
+  const sessionsCol = await getCollection('sessions');
   const id = `sess-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const code = generateSessionCode();
+  const limitNum = Number(questionLimit);
 
-  // If specific questions provided or selected by topic
   let selectedQuestions = [];
   if (customQuestions && Array.isArray(customQuestions) && customQuestions.length > 0) {
     selectedQuestions = customQuestions;
   } else if (topic && topic !== 'All Topics') {
-    selectedQuestions = getQuestionsByTopic(topic, questionLimit);
+    selectedQuestions = await getQuestionsByTopic(topic, limitNum);
   } else {
-    selectedQuestions = getAllQuestions().slice(0, questionLimit);
+    selectedQuestions = (await getAllQuestions()).slice(0, limitNum);
   }
 
   const session = {
@@ -30,65 +30,65 @@ function createSession({ title, topic, questionLimit = 10, timeLimitMinutes = 30
     code,
     title: title || `${topic} Assessment`,
     topic: topic || 'All Topics',
-    question_limit: Number(questionLimit),
+    question_limit: limitNum,
     time_limit_minutes: Number(timeLimitMinutes),
-    mode: mode || 'practice', // 'practice' or 'exam'
+    mode: mode || 'practice',
     question_ids: selectedQuestions.map(q => q.id),
     created_at: new Date().toISOString()
   };
 
-  db.sessions.push(session);
-  saveDb(db);
+  await sessionsCol.insertOne({ ...session });
   return session;
 }
 
-function getSessionByCode(code) {
-  const db = getDb();
+async function getSessionByCode(code) {
   if (!code) return null;
   const cleanCode = code.trim().toUpperCase();
-  return db.sessions.find(s => s.code.toUpperCase() === cleanCode) || null;
+  const sessionsCol = await getCollection('sessions');
+  return await sessionsCol.findOne({ code: cleanCode }, { projection: { _id: 0 } });
 }
 
-function getSessionById(id) {
-  const db = getDb();
-  return db.sessions.find(s => s.id === id) || null;
+async function getSessionById(id) {
+  if (!id) return null;
+  const sessionsCol = await getCollection('sessions');
+  return await sessionsCol.findOne({ id }, { projection: { _id: 0 } });
 }
 
-function getAllSessions() {
-  const db = getDb();
-  return db.sessions;
+async function getAllSessions() {
+  const sessionsCol = await getCollection('sessions');
+  return await sessionsCol.find({}, { projection: { _id: 0 } }).sort({ created_at: -1 }).toArray();
 }
 
-function joinSession(code, studentName) {
-  const db = getDb();
-  const session = getSessionByCode(code);
+async function joinSession(code, studentName) {
+  const session = await getSessionByCode(code);
   if (!session) {
     throw new Error(`Session with code "${code}" not found.`);
   }
 
+  const attendeesCol = await getCollection('attendees');
   const attendee = {
     id: `att-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     session_id: session.id,
     student_name: (studentName || 'Student').trim(),
-    status: 'in_progress', // 'in_progress', 'completed'
+    status: 'in_progress',
     score: 0,
     answered_count: 0,
     joined_at: new Date().toISOString(),
     completed_at: null
   };
 
-  db.attendees.push(attendee);
-  saveDb(db);
+  await attendeesCol.insertOne({ ...attendee });
   return attendee;
 }
 
-function recordSubmission({ attendeeId, questionId, studentAnswer, isCorrect, whyConfused, score = 0 }) {
-  const db = getDb();
-  const attendee = db.attendees.find(a => a.id === attendeeId);
+async function recordSubmission({ attendeeId, questionId, studentAnswer, isCorrect, whyConfused, score = 0 }) {
+  const attendeesCol = await getCollection('attendees');
+  const attendee = await attendeesCol.findOne({ id: attendeeId }, { projection: { _id: 0 } });
   if (!attendee) {
     throw new Error(`Attendee ${attendeeId} not found.`);
   }
 
+  const submissionsCol = await getCollection('submissions');
   const submission = {
     id: `sub-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     attendee_id: attendeeId,
@@ -100,24 +100,48 @@ function recordSubmission({ attendeeId, questionId, studentAnswer, isCorrect, wh
     created_at: new Date().toISOString()
   };
 
-  db.submissions.push(submission);
+  await submissionsCol.insertOne({ ...submission });
 
-  // Update attendee stats
-  const attendeeSubmissions = db.submissions.filter(s => s.attendee_id === attendeeId);
-  attendee.answered_count = attendeeSubmissions.length;
+  // Update attendee aggregate stats
+  const attendeeSubmissions = await submissionsCol
+    .find({ attendee_id: attendeeId }, { projection: { _id: 0 } })
+    .toArray();
+  const answeredCount = attendeeSubmissions.length;
   const totalScore = attendeeSubmissions.reduce((sum, s) => sum + s.score, 0);
-  attendee.score = Math.round(totalScore / attendeeSubmissions.length);
+  const avgScore = answeredCount > 0 ? Math.round(totalScore / answeredCount) : 0;
 
-  saveDb(db);
+  await attendeesCol.updateOne(
+    { id: attendeeId },
+    { $set: { answered_count: answeredCount, score: avgScore } }
+  );
+
   return submission;
 }
 
-function getSessionRoster(sessionId) {
-  const db = getDb();
-  const attendees = db.attendees.filter(a => a.session_id === sessionId);
+async function getSessionRoster(sessionId) {
+  const attendeesCol = await getCollection('attendees');
+  const attendees = await attendeesCol
+    .find({ session_id: sessionId }, { projection: { _id: 0 } })
+    .toArray();
+
+  if (attendees.length === 0) return [];
+
+  const submissionsCol = await getCollection('submissions');
+  const attendeeIds = attendees.map(a => a.id);
+  const allSubs = await submissionsCol
+    .find({ attendee_id: { $in: attendeeIds } }, { projection: { _id: 0 } })
+    .toArray();
+
+  const subsByAttendee = new Map();
+  for (const sub of allSubs) {
+    if (!subsByAttendee.has(sub.attendee_id)) {
+      subsByAttendee.set(sub.attendee_id, []);
+    }
+    subsByAttendee.get(sub.attendee_id).push(sub);
+  }
 
   return attendees.map(att => {
-    const subs = db.submissions.filter(s => s.attendee_id === att.id);
+    const subs = subsByAttendee.get(att.id) || [];
     const incorrect = subs.filter(s => !s.is_correct);
     const lastMisconception = incorrect.length > 0 ? incorrect[incorrect.length - 1].why_confused : 'Mastery clean';
 
@@ -129,20 +153,20 @@ function getSessionRoster(sessionId) {
   });
 }
 
-function getAttendeeById(attendeeId) {
-  const db = getDb();
-  return db.attendees.find(a => a.id === attendeeId) || null;
+async function getAttendeeById(attendeeId) {
+  if (!attendeeId) return null;
+  const attendeesCol = await getCollection('attendees');
+  return await attendeesCol.findOne({ id: attendeeId }, { projection: { _id: 0 } });
 }
 
-function completeSessionForAttendee(attendeeId) {
-  const db = getDb();
-  const attendee = db.attendees.find(a => a.id === attendeeId);
-  if (attendee) {
-    attendee.status = 'completed';
-    attendee.completed_at = new Date().toISOString();
-    saveDb(db);
-  }
-  return attendee;
+async function completeSessionForAttendee(attendeeId) {
+  const attendeesCol = await getCollection('attendees');
+  const completedAt = new Date().toISOString();
+  await attendeesCol.updateOne(
+    { id: attendeeId },
+    { $set: { status: 'completed', completed_at: completedAt } }
+  );
+  return await getAttendeeById(attendeeId);
 }
 
 module.exports = {
