@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: ai-smart-learning-system
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node src/server.js
+    envVars:
+      - key: ADMIN_PASSCODE
+        value: admin123
