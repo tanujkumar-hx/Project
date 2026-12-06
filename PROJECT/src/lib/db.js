@@ -1,5 +1,3 @@
-const { MongoClient } = require('mongodb');
-
 const COLLECTION_NAMES = ['sessions', 'questions', 'attendees', 'submissions'];
 
 let mongoClient = null;
@@ -193,6 +191,7 @@ async function connectDb() {
 
   if (!connectPromise) {
     connectPromise = (async () => {
+      const { MongoClient } = require('mongodb');
       const uri = process.env.MONGODB_URI.trim();
       const client = new MongoClient(uri);
       await client.connect();

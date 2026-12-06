@@ -23,7 +23,8 @@ const {
   joinSession,
   recordSubmission,
   getSessionRoster,
-  completeSessionForAttendee
+  completeSessionForAttendee,
+  getPerformanceAnalytics
 } = require('./lib/sessions');
 
 const {
@@ -114,6 +115,12 @@ function createServer() {
       // GET /api/topics
       if (method === 'GET' && pathname === '/api/topics') {
         return sendJson(res, 200, { topics: getTopics() });
+      }
+
+      // GET /api/analytics
+      if (method === 'GET' && pathname === '/api/analytics') {
+        const analytics = await getPerformanceAnalytics();
+        return sendJson(res, 200, analytics);
       }
 
       // GET /api/questions

@@ -109,6 +109,14 @@ test('HTTP API Server handles topics, session creation, student join, and diagno
     assert.strictEqual(rosterRes.status, 200);
     assert.strictEqual(rosterRes.data.roster.length, 1);
     assert.strictEqual(rosterRes.data.roster[0].student_name, 'Alex Rivera');
+
+    // 6. Check Performance Analytics endpoint
+    const analyticsRes = await request(app, '/api/analytics');
+    assert.strictEqual(analyticsRes.status, 200);
+    assert.strictEqual(analyticsRes.data.domainStats.length, 12);
+    assert.strictEqual(analyticsRes.data.summary.totalSubmissions, 1);
+    assert.strictEqual(analyticsRes.data.topMisconceptions.length, 1);
+    assert.strictEqual(analyticsRes.data.topMisconceptions[0].topic, 'Computer Networks');
   } finally {
     app.close();
     await closeDb();

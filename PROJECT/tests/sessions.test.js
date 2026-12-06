@@ -8,7 +8,8 @@ const {
   recordSubmission,
   getSessionRoster,
   getAllSessions,
-  completeSessionForAttendee
+  completeSessionForAttendee,
+  getPerformanceAnalytics
 } = require('../src/lib/sessions');
 
 test('Session & Attendance Management handles session creation, student join, and live progress', async () => {
@@ -58,6 +59,24 @@ test('Session & Attendance Management handles session creation, student join, an
 
   const all = await getAllSessions();
   assert.strictEqual(all.length, 1);
+
+  await recordSubmission({
+    attendeeId: attendee.id,
+    questionId: 'os-2',
+    studentAnswer: 'Wrong answer',
+    isCorrect: false,
+    whyConfused: 'Confused virtual memory with physical paging',
+    score: 0
+  });
+
+  const analytics = await getPerformanceAnalytics();
+  assert.strictEqual(analytics.domainStats.length, 12);
+  const osStat = analytics.domainStats.find(d => d.topic === 'Operating Systems');
+  assert.strictEqual(osStat.attempts, 2);
+  assert.strictEqual(osStat.correctCount, 1);
+  assert.strictEqual(osStat.accuracy, 50);
+  assert.strictEqual(analytics.topMisconceptions.length, 1);
+  assert.strictEqual(analytics.topMisconceptions[0].topic, 'Operating Systems');
 
   await closeDb();
 });

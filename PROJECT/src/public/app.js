@@ -37,6 +37,8 @@ function showView(view, params = {}) {
     renderSessionView(root, params.code);
   } else if (view === 'practice') {
     renderOpenPracticeView(root, params.topic);
+  } else if (view === 'analytics') {
+    renderAnalyticsView(root);
   }
 }
 
@@ -1269,6 +1271,14 @@ function escapeHtml(str) {
   return (str || '').replace(/"/g, '&quot;');
 }
 
+function escapeText(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 // Share Website Modal & Social Integrations
 let cachedNetworkInfo = null;
 
@@ -1402,6 +1412,166 @@ function copyShareLink() {
   copyText('share-link-input', 'copy-btn-text');
 }
 
+// ==========================================
+// 5. PERFORMANCE ANALYTICS VIEW
+// ==========================================
+async function renderAnalyticsView(root) {
+  root.innerHTML = `
+    <div class="view-enter max-w-6xl mx-auto space-y-8 py-4 sm:py-6">
+      <div class="glass-card rounded-3xl p-6 sm:p-8 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1.5">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-300 text-xs font-semibold">
+            <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+            Live Session Telemetry
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Performance Analytics</h1>
+          <p class="text-slate-400 text-sm">Domain-wide accuracy across all 12 CS & BCA subjects and recurring misconception insights from stored sessions.</p>
+        </div>
+        <button type="button" onclick="renderAnalyticsView(document.getElementById('app-root'))" class="px-4 py-2.5 min-h-[42px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 hover:border-white/25 rounded-xl text-xs font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 shrink-0">
+          ↻ Refresh Analytics
+        </button>
+      </div>
+
+      <div id="analytics-content" class="space-y-8">
+        <div class="glass-card rounded-3xl p-10 border border-white/10 text-center text-slate-400 text-sm animate-pulse">
+          Loading performance analytics across 12 CS domains...
+        </div>
+      </div>
+    </div>
+  `;
+
+  const container = document.getElementById('analytics-content');
+  try {
+    const res = await fetch('/api/analytics');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load analytics');
+
+    const { summary, domainStats = [], topMisconceptions = [] } = data;
+    const topicMetaMap = new Map(CS_TOPICS_META.map(t => [t.name, t]));
+
+    container.innerHTML = `
+      <!-- KPI Summary Bento Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div class="glass-card-glow rounded-2xl p-5 border border-white/10">
+          <div class="text-xs text-slate-400 font-medium">Overall Accuracy</div>
+          <div class="text-3xl font-black font-mono mt-1.5 ${summary.overallAccuracy >= 70 ? 'text-emerald-300' : summary.totalSubmissions > 0 ? 'text-amber-300' : 'text-slate-300'}">${summary.overallAccuracy}%</div>
+          <div class="text-[11px] text-slate-500 mt-1">${summary.totalCorrect} of ${summary.totalSubmissions} correct</div>
+        </div>
+        <div class="glass-card rounded-2xl p-5 border border-white/10">
+          <div class="text-xs text-slate-400 font-medium">Stored Sessions</div>
+          <div class="text-3xl font-black font-mono text-white mt-1.5">${summary.totalSessions}</div>
+          <div class="text-[11px] text-slate-500 mt-1">Exam & practice rooms</div>
+        </div>
+        <div class="glass-card rounded-2xl p-5 border border-white/10">
+          <div class="text-xs text-slate-400 font-medium">Tracked Learners</div>
+          <div class="text-3xl font-black font-mono text-cyan-300 mt-1.5">${summary.totalAttendees}</div>
+          <div class="text-[11px] text-slate-500 mt-1">Session participants</div>
+        </div>
+        <div class="glass-card rounded-2xl p-5 border border-white/10">
+          <div class="text-xs text-slate-400 font-medium">Total Submissions</div>
+          <div class="text-3xl font-black font-mono text-indigo-300 mt-1.5">${summary.totalSubmissions}</div>
+          <div class="text-[11px] text-slate-500 mt-1">Evaluated responses</div>
+        </div>
+      </div>
+
+      <!-- 12 CS Domain Accuracy Bars -->
+      <div class="glass-card rounded-3xl p-6 sm:p-8 border border-white/10 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-white tracking-tight">Accuracy Across 12 CS & BCA Domains</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Percentage of correct answers recorded per curriculum subject</p>
+          </div>
+          <span class="text-xs font-mono px-3 py-1 rounded-full bg-white/[0.04] border border-white/10 text-slate-300">${domainStats.length} Domains</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+          ${domainStats.map(stat => {
+            const meta = topicMetaMap.get(stat.topic) || { accent: 'from-indigo-500/20 to-blue-500/10 text-indigo-300 border-indigo-400/20', svg: '' };
+            const hasAttempts = stat.attempts > 0;
+            const barGradient = !hasAttempts
+              ? 'from-slate-700 to-slate-600'
+              : stat.accuracy >= 75
+                ? 'from-emerald-500 to-cyan-400'
+                : stat.accuracy >= 50
+                  ? 'from-indigo-500 to-violet-400'
+                  : 'from-rose-500 to-amber-400';
+            const pctText = hasAttempts ? `${stat.accuracy}%` : 'No data';
+            const pctClass = !hasAttempts
+              ? 'text-slate-500'
+              : stat.accuracy >= 75
+                ? 'text-emerald-300'
+                : stat.accuracy >= 50
+                  ? 'text-indigo-300'
+                  : 'text-amber-300';
+
+            return `
+              <div class="p-4 sm:p-5 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-white/20 transition-all space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${meta.accent} border flex items-center justify-center shrink-0">
+                      ${meta.svg}
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold text-white truncate" title="${stat.topic}">${stat.topic}</div>
+                      <div class="text-[11px] text-slate-400">
+                        ${hasAttempts ? `${stat.correctCount}/${stat.attempts} correct • ${stat.sessionCount} session${stat.sessionCount === 1 ? '' : 's'}` : `0 attempts • ${stat.sessionCount} session${stat.sessionCount === 1 ? '' : 's'}`}
+                      </div>
+                    </div>
+                  </div>
+                  <span class="font-mono text-xs font-bold shrink-0 ${pctClass}">${pctText}</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                  <div class="h-full rounded-full bg-gradient-to-r ${barGradient} transition-all duration-500" style="width: ${hasAttempts ? Math.max(stat.accuracy, 4) : 0}%"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Top Misconceptions from Stored Sessions -->
+      <div class="glass-card rounded-3xl p-6 sm:p-8 border border-white/10 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-white tracking-tight">Top Misconceptions From Stored Sessions</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Most frequent conceptual gaps flagged by the AI Misconception Diagnostic Engine</p>
+          </div>
+          <span class="text-xs font-mono px-3 py-1 rounded-full bg-rose-500/10 border border-rose-400/20 text-rose-300">${topMisconceptions.length} Flagged</span>
+        </div>
+
+        ${topMisconceptions.length === 0 ? `
+          <div class="p-8 rounded-2xl bg-white/[0.02] border border-white/10 text-center space-y-2">
+            <p class="text-sm font-semibold text-slate-200">No misconceptions recorded in stored sessions yet</p>
+            <p class="text-xs text-slate-400 max-w-md mx-auto">Join an assessment session and submit answers to start tracking domain accuracy and recurring conceptual traps here.</p>
+          </div>
+        ` : `
+          <div class="space-y-3.5">
+            ${topMisconceptions.map((item, idx) => `
+              <div class="p-5 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-rose-400/30 transition-all space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 font-mono text-[11px] font-bold text-slate-300">#${idx + 1}</span>
+                    <span class="text-sm font-bold text-white">${escapeText(item.questionTitle)}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/20 text-[11px] font-medium text-indigo-300">${escapeText(item.topic)}</span>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/25 font-mono text-xs font-bold text-rose-300">
+                    ${item.count} occurrence${item.count === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-3.5 rounded-xl border border-white/10">
+                  ${escapeText(item.misconception)}
+                </p>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  } catch (err) {
+    container.innerHTML = `<div class="glass-card rounded-2xl p-6 border border-rose-500/30 text-rose-300 text-sm">Failed to load analytics: ${err.message}</div>`;
+  }
+}
+
 // Initial Boot
 document.addEventListener('DOMContentLoaded', () => {
   const path = window.location.pathname;
@@ -1412,6 +1582,8 @@ document.addEventListener('DOMContentLoaded', () => {
     showView('admin');
   } else if (path === '/practice') {
     showView('practice');
+  } else if (path === '/analytics') {
+    showView('analytics');
   } else {
     showView('home');
   }

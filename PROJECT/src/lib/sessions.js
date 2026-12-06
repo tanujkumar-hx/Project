@@ -1,5 +1,5 @@
 const { getCollection } = require('./db');
-const { getQuestionsByTopic, getAllQuestions } = require('./questions');
+const { TOPICS, getQuestionsByTopic, getAllQuestions, seedDatabaseIfEmpty } = require('./questions');
 
 function generateSessionCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -169,6 +169,119 @@ async function completeSessionForAttendee(attendeeId) {
   return await getAttendeeById(attendeeId);
 }
 
+async function getPerformanceAnalytics() {
+  await seedDatabaseIfEmpty();
+
+  const [questionsCol, sessionsCol, attendeesCol, submissionsCol] = await Promise.all([
+    getCollection('questions'),
+    getCollection('sessions'),
+    getCollection('attendees'),
+    getCollection('submissions')
+  ]);
+
+  const [questions, sessions, attendees, submissions] = await Promise.all([
+    questionsCol.find({}, { projection: { _id: 0 } }).toArray(),
+    sessionsCol.find({}, { projection: { _id: 0 } }).toArray(),
+    attendeesCol.find({}, { projection: { _id: 0 } }).toArray(),
+    submissionsCol.find({}, { projection: { _id: 0 } }).toArray()
+  ]);
+
+  const questionById = new Map(questions.map(q => [q.id, q]));
+  const sessionById = new Map(sessions.map(s => [s.id, s]));
+  const attendeeById = new Map(attendees.map(a => [a.id, a]));
+
+  const topicBuckets = new Map();
+  for (const topic of TOPICS) {
+    topicBuckets.set(topic, {
+      topic,
+      attempts: 0,
+      correctCount: 0,
+      scoreSum: 0,
+      sessionCount: 0
+    });
+  }
+
+  for (const sess of sessions) {
+    if (sess.topic && topicBuckets.has(sess.topic)) {
+      topicBuckets.get(sess.topic).sessionCount += 1;
+    }
+  }
+
+  const misconceptionMap = new Map();
+  let totalCorrect = 0;
+
+  for (const sub of submissions) {
+    const q = questionById.get(sub.question_id);
+    const att = attendeeById.get(sub.attendee_id);
+    const sess = att ? sessionById.get(att.session_id) : null;
+    const topic = (q && q.topic) || (sess && sess.topic) || 'General';
+
+    if (sub.is_correct) {
+      totalCorrect += 1;
+    }
+
+    if (topicBuckets.has(topic)) {
+      const bucket = topicBuckets.get(topic);
+      bucket.attempts += 1;
+      if (sub.is_correct) bucket.correctCount += 1;
+      bucket.scoreSum += Number(sub.score) || 0;
+    }
+
+    if (!sub.is_correct) {
+      const message = (q && q.misconception_key) || sub.why_confused || 'Conceptual misunderstanding detected';
+      const title = (q && q.title) || sub.question_id || 'Question Attempt';
+      const key = `${topic}::${title}::${message}`;
+      const existing = misconceptionMap.get(key);
+      if (existing) {
+        existing.count += 1;
+        if (sub.created_at && sub.created_at > existing.lastSeen) {
+          existing.lastSeen = sub.created_at;
+        }
+      } else {
+        misconceptionMap.set(key, {
+          topic,
+          questionId: sub.question_id,
+          questionTitle: title,
+          misconception: message,
+          sampleDetail: sub.why_confused || message,
+          count: 1,
+          lastSeen: sub.created_at || new Date().toISOString()
+        });
+      }
+    }
+  }
+
+  const domainStats = TOPICS.map(topic => {
+    const b = topicBuckets.get(topic);
+    const accuracy = b.attempts > 0 ? Math.round((b.correctCount / b.attempts) * 100) : 0;
+    const avgScore = b.attempts > 0 ? Math.round(b.scoreSum / b.attempts) : 0;
+    return {
+      topic: b.topic,
+      attempts: b.attempts,
+      correctCount: b.correctCount,
+      accuracy,
+      avgScore,
+      sessionCount: b.sessionCount
+    };
+  });
+
+  const topMisconceptions = Array.from(misconceptionMap.values())
+    .sort((a, b) => b.count - a.count || (b.lastSeen > a.lastSeen ? 1 : -1))
+    .slice(0, 10);
+
+  return {
+    summary: {
+      totalSessions: sessions.length,
+      totalAttendees: attendees.length,
+      totalSubmissions: submissions.length,
+      totalCorrect,
+      overallAccuracy: submissions.length > 0 ? Math.round((totalCorrect / submissions.length) * 100) : 0
+    },
+    domainStats,
+    topMisconceptions
+  };
+}
+
 module.exports = {
   createSession,
   getSessionByCode,
@@ -178,5 +291,6 @@ module.exports = {
   recordSubmission,
   getSessionRoster,
   getAttendeeById,
-  completeSessionForAttendee
+  completeSessionForAttendee,
+  getPerformanceAnalytics
 };
