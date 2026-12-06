@@ -49,7 +49,7 @@ test('HTTP API Server handles topics, session creation, student join, and diagno
     // 1. Fetch topics
     const topicsRes = await request(app, '/api/topics');
     assert.strictEqual(topicsRes.status, 200);
-    assert.strictEqual(topicsRes.data.topics.length, 6);
+    assert.strictEqual(topicsRes.data.topics.length, 12);
 
     // 1.5. Test Admin Login Passcode Gate
     const badLogin = await request(app, '/api/admin/login', {

@@ -7,13 +7,28 @@ const TOPICS = [
   'Database Management Systems (DBMS)',
   'Computer Networks',
   'OOP & System Design',
-  'Web & Full Stack Systems'
+  'Web & Full Stack Systems',
+  'Software Engineering',
+  'Web Programming',
+  'Data Analytics',
+  'Cryptography & Network Security',
+  'Computer Organization & Architecture',
+  'Programming in C & Python'
 ];
 
 function seedDatabaseIfEmpty() {
   const db = getDb();
   if (!db.questions || db.questions.length === 0) {
     db.questions = JSON.parse(JSON.stringify(SEED_QUESTIONS));
+    saveDb(db);
+    return;
+  }
+
+  // Merge any newly added seed questions into existing databases without overwriting user custom questions
+  const existingIds = new Set(db.questions.map(q => q.id));
+  const missingSeeds = SEED_QUESTIONS.filter(q => !existingIds.has(q.id));
+  if (missingSeeds.length > 0) {
+    db.questions.push(...JSON.parse(JSON.stringify(missingSeeds)));
     saveDb(db);
   }
 }

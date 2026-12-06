@@ -131,6 +131,84 @@ async function generateAIQuestion(topic, type = 'mcq') {
       correct_answer: 'A Hash Map paired with a Doubly Linked List',
       misconception_key: 'Students think a Heap or Queue alone can do it, forgetting that finding and removing an arbitrary element in a queue or heap is O(N), not O(1).',
       core_concept: 'The Hash Map provides O(1) node lookup by key, and the Doubly Linked List allows O(1) removal and splicing of nodes to the head/tail without shifting elements.'
+    },
+    'Software Engineering': {
+      title: 'SOLID Dependency Inversion & Decoupling',
+      prompt: 'Why should high-level business logic depend on abstract interfaces rather than concrete database driver classes?',
+      options: [
+        'To reduce coupling so persistence engines can be swapped or mocked cleanly during testing',
+        'Because interfaces compile into faster machine instructions',
+        'To prevent classes from having constructors',
+        'Because SQL queries cannot run inside concrete classes'
+      ],
+      correct_answer: 'To reduce coupling so persistence engines can be swapped or mocked cleanly during testing',
+      misconception_key: 'Students often think Dependency Inversion only adds extra boilerplate files, missing how it isolates business rules from fragile infrastructure changes.',
+      core_concept: 'High cohesion with low coupling (via abstractions) keeps core domain logic testable and resilient to external library changes.'
+    },
+    'Web Programming': {
+      title: 'DOM Event Bubbling vs Capturing',
+      prompt: 'By default in `element.addEventListener("click", handler)`, during which propagation phase does the event listener execute?',
+      options: [
+        'The Bubbling Phase (from target element upward to window)',
+        'The Capturing Phase only (from window down to target)',
+        'Before HTML parsing finishes',
+        'Only inside Web Workers'
+      ],
+      correct_answer: 'The Bubbling Phase (from target element upward to window)',
+      misconception_key: 'Students forget the third boolean parameter (`useCapture`, defaulting to `false`) and confuse upward bubbling with top-down capturing.',
+      core_concept: 'DOM events travel down in Capture, hit the Target, and bubble back up unless `stopPropagation()` is called.'
+    },
+    'Data Analytics': {
+      title: 'Overfitting vs Generalization',
+      prompt: 'A predictive model scores 99.5% accuracy on training data but drops to 61% on unseen validation data. What occurred?',
+      options: [
+        'Overfitting — the model memorized training noise instead of underlying patterns',
+        'Underfitting — the model has too little capacity',
+        'SQL index fragmentation',
+        'Data warehouse cold start'
+      ],
+      correct_answer: 'Overfitting — the model memorized training noise instead of underlying patterns',
+      misconception_key: 'Students often celebrate high training accuracy without comparing against held-out validation metrics, missing variance/overfitting.',
+      core_concept: 'Always evaluate generalization on unseen validation/test splits and apply regularization, cross-validation, or pruning when train-test gap widens.'
+    },
+    'Cryptography & Network Security': {
+      title: 'HMAC Message Authentication',
+      prompt: 'Why does an HMAC (`HMAC-SHA256`) verify message integrity and authenticity better than appending a plain `SHA256(message)` checksum?',
+      options: [
+        'HMAC mixes a shared secret key into the hash, preventing attackers from forging a valid digest after altering the payload',
+        'Plain SHA-256 produces lowercase hex only',
+        'HMAC automatically compresses the payload before transmission',
+        'SHA-256 cannot hash strings longer than 64 bytes'
+      ],
+      correct_answer: 'HMAC mixes a shared secret key into the hash, preventing attackers from forging a valid digest after altering the payload',
+      misconception_key: 'Students think sending an unkeyed SHA-256 hash prevents tampering; an attacker in transit can modify the message AND recompute the public SHA-256 hash.',
+      core_concept: 'Integrity against active attackers requires a secret key (MAC/HMAC) so only parties possessing the key can compute or verify the authentication tag.'
+    },
+    'Computer Organization & Architecture': {
+      title: 'Cache Write-Through vs Write-Back',
+      prompt: 'In CPU cache design, what is the primary advantage of a Write-Back policy over Write-Through?',
+      options: [
+        'Writes update only the fast cache and mark a dirty bit, reducing slow main RAM bus traffic until eviction',
+        'Write-Back completely eliminates cache misses',
+        'Write-Through never updates RAM',
+        'Write-Back removes the need for an ALU'
+      ],
+      correct_answer: 'Writes update only the fast cache and mark a dirty bit, reducing slow main RAM bus traffic until eviction',
+      misconception_key: 'Students assume Write-Back is strictly simpler; in fact, Write-Through keeps RAM always coherent while Write-Back trades extra dirty-bit/coherency logic for much higher write throughput.',
+      core_concept: 'Write-Back batches repeated writes to the same cache line inside SRAM and flushes to DRAM only on line replacement.'
+    },
+    'Programming in C & Python': {
+      title: 'Python List Comprehension vs Generator',
+      prompt: 'Why is `(x * x for x in range(10_000_000))` far more memory-efficient in Python than `[x * x for x in range(10_000_000)]`?',
+      options: [
+        'A generator expression yields one item lazily at a time in O(1) memory, whereas a list comprehension materializes all 10 million integers in RAM',
+        'Generators run in compiled C assembly automatically',
+        'List comprehensions cannot hold integers',
+        'Generators skip odd numbers automatically'
+      ],
+      correct_answer: 'A generator expression yields one item lazily at a time in O(1) memory, whereas a list comprehension materializes all 10 million integers in RAM',
+      misconception_key: 'Students often overlook parentheses `()` vs brackets `[]` when processing huge streams, accidentally allocating gigabytes of eager list memory.',
+      core_concept: 'Generators implement lazy iterator evaluation, producing values on demand without buffering the entire sequence in memory.'
     }
   };
 
