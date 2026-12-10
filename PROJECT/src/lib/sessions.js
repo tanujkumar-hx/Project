@@ -81,39 +81,80 @@ async function joinSession(code, studentName) {
   return attendee;
 }
 
-async function recordSubmission({ attendeeId, questionId, studentAnswer, isCorrect, whyConfused, score = 0 }) {
-  const attendeesCol = await getCollection('attendees');
-  const attendee = await attendeesCol.findOne({ id: attendeeId }, { projection: { _id: 0 } });
-  if (!attendee) {
-    throw new Error(`Attendee ${attendeeId} not found.`);
-  }
+async function recordSubmission({
+  attendeeId = null,
+  questionId,
+  questionTitle = '',
+  topic = '',
+  misconceptionKey = '',
+  sessionId = null,
+  sessionCode = null,
+  sessionMode = null,
+  studentAnswer,
+  isCorrect,
+  whyConfused,
+  score = 0
+}) {
+  const [attendeesCol, sessionsCol, questionsCol, submissionsCol] = await Promise.all([
+    getCollection('attendees'),
+    getCollection('sessions'),
+    getCollection('questions'),
+    getCollection('submissions')
+  ]);
 
-  const submissionsCol = await getCollection('submissions');
+  const attendee = attendeeId
+    ? await attendeesCol.findOne({ id: attendeeId }, { projection: { _id: 0 } })
+    : null;
+
+  const resolvedSessionIdLookup = (attendee && attendee.session_id) || sessionId || null;
+  const session = resolvedSessionIdLookup
+    ? await sessionsCol.findOne({ id: resolvedSessionIdLookup }, { projection: { _id: 0 } })
+    : null;
+
+  const question = (!topic || !questionTitle || !misconceptionKey) && questionId
+    ? await questionsCol.findOne({ id: questionId }, { projection: { _id: 0 } })
+    : null;
+
+  const resolvedTopic = topic || (question && question.topic) || (session && session.topic) || 'General';
+  const resolvedTitle = questionTitle || (question && question.title) || questionId || 'Question Attempt';
+  const resolvedMisconceptionKey = misconceptionKey || (question && question.misconception_key) || '';
+  const resolvedSessionId = (session && session.id) || sessionId || 'free-practice';
+  const resolvedSessionCode = (session && session.code) || sessionCode || 'PRACTICE';
+  const resolvedSessionMode = (session && session.mode) || sessionMode || 'practice';
+
   const submission = {
     id: `sub-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    attendee_id: attendeeId,
+    attendee_id: attendee ? attendee.id : (attendeeId || null),
+    session_id: resolvedSessionId,
+    session_code: resolvedSessionCode,
+    session_mode: resolvedSessionMode,
     question_id: questionId,
+    question_title: resolvedTitle,
+    topic: resolvedTopic,
     student_answer: studentAnswer,
     is_correct: Boolean(isCorrect),
     why_confused: whyConfused || '',
-    score: Number(score),
+    misconception_key: resolvedMisconceptionKey,
+    score: Number(score) || 0,
     created_at: new Date().toISOString()
   };
 
   await submissionsCol.insertOne({ ...submission });
 
-  // Update attendee aggregate stats
-  const attendeeSubmissions = await submissionsCol
-    .find({ attendee_id: attendeeId }, { projection: { _id: 0 } })
-    .toArray();
-  const answeredCount = attendeeSubmissions.length;
-  const totalScore = attendeeSubmissions.reduce((sum, s) => sum + s.score, 0);
-  const avgScore = answeredCount > 0 ? Math.round(totalScore / answeredCount) : 0;
+  // Update attendee aggregate stats when tied to a registered session attendee
+  if (attendee) {
+    const attendeeSubmissions = await submissionsCol
+      .find({ attendee_id: attendee.id }, { projection: { _id: 0 } })
+      .toArray();
+    const answeredCount = attendeeSubmissions.length;
+    const totalScore = attendeeSubmissions.reduce((sum, s) => sum + (Number(s.score) || 0), 0);
+    const avgScore = answeredCount > 0 ? Math.round(totalScore / answeredCount) : 0;
 
-  await attendeesCol.updateOne(
-    { id: attendeeId },
-    { $set: { answered_count: answeredCount, score: avgScore } }
-  );
+    await attendeesCol.updateOne(
+      { id: attendee.id },
+      { $set: { answered_count: answeredCount, score: avgScore } }
+    );
+  }
 
   return submission;
 }
@@ -189,6 +230,7 @@ async function getPerformanceAnalytics() {
   const questionById = new Map(questions.map(q => [q.id, q]));
   const sessionById = new Map(sessions.map(s => [s.id, s]));
   const attendeeById = new Map(attendees.map(a => [a.id, a]));
+  const canonicalTopicMap = new Map(TOPICS.map(t => [t.toLowerCase(), t]));
 
   const topicBuckets = new Map();
   for (const topic of TOPICS) {
@@ -202,8 +244,11 @@ async function getPerformanceAnalytics() {
   }
 
   for (const sess of sessions) {
-    if (sess.topic && topicBuckets.has(sess.topic)) {
-      topicBuckets.get(sess.topic).sessionCount += 1;
+    const resolvedSessTopic = sess.topic
+      ? canonicalTopicMap.get(String(sess.topic).trim().toLowerCase()) || sess.topic
+      : null;
+    if (resolvedSessTopic && topicBuckets.has(resolvedSessTopic)) {
+      topicBuckets.get(resolvedSessTopic).sessionCount += 1;
     }
   }
 
@@ -212,24 +257,32 @@ async function getPerformanceAnalytics() {
 
   for (const sub of submissions) {
     const q = questionById.get(sub.question_id);
-    const att = attendeeById.get(sub.attendee_id);
-    const sess = att ? sessionById.get(att.session_id) : null;
-    const topic = (q && q.topic) || (sess && sess.topic) || 'General';
+    const att = sub.attendee_id ? attendeeById.get(sub.attendee_id) : null;
+    const sess = (sub.session_id && sessionById.get(sub.session_id))
+      || (att ? sessionById.get(att.session_id) : null);
+    const rawTopic = sub.topic || (q && q.topic) || (sess && sess.topic) || 'General';
+    const topic = canonicalTopicMap.get(String(rawTopic).trim().toLowerCase()) || rawTopic;
 
-    if (sub.is_correct) {
+    const isCorrect = typeof sub.is_correct === 'boolean'
+      ? sub.is_correct
+      : typeof sub.isCorrect === 'boolean'
+        ? sub.isCorrect
+        : Number(sub.score) >= 60;
+
+    if (isCorrect) {
       totalCorrect += 1;
     }
 
     if (topicBuckets.has(topic)) {
       const bucket = topicBuckets.get(topic);
       bucket.attempts += 1;
-      if (sub.is_correct) bucket.correctCount += 1;
+      if (isCorrect) bucket.correctCount += 1;
       bucket.scoreSum += Number(sub.score) || 0;
     }
 
-    if (!sub.is_correct) {
-      const message = (q && q.misconception_key) || sub.why_confused || 'Conceptual misunderstanding detected';
-      const title = (q && q.title) || sub.question_id || 'Question Attempt';
+    if (!isCorrect) {
+      const message = sub.misconception_key || (q && q.misconception_key) || sub.why_confused || 'Conceptual misunderstanding detected';
+      const title = sub.question_title || (q && q.title) || sub.question_id || 'Question Attempt';
       const key = `${topic}::${title}::${message}`;
       const existing = misconceptionMap.get(key);
       if (existing) {

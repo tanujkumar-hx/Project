@@ -5,6 +5,7 @@ let currentAttendee = null;
 let sessionQuestions = [];
 let activeQuestionIndex = 0;
 let userAnswers = {};
+let evaluatedAnswers = {};
 let timerInterval = null;
 let remainingSeconds = 0;
 let rosterInterval = null;
@@ -297,6 +298,7 @@ async function handleJoinSession() {
     sessionQuestions = data.questions;
     activeQuestionIndex = 0;
     userAnswers = {};
+    evaluatedAnswers = {};
 
     showView('session', { code });
   } catch (err) {
@@ -1026,6 +1028,9 @@ async function submitCurrentAnswer() {
       })
     });
     const diag = await res.json();
+    if (res.ok) {
+      evaluatedAnswers[q.id] = ans;
+    }
 
     drawer.innerHTML = `
       <div class="rounded-2xl p-6 border ${diag.isCorrect ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-indigo-950/45 border-indigo-400/30'} backdrop-blur-md space-y-4">
@@ -1078,6 +1083,32 @@ function nextQuestion() {
 async function finishSession() {
   clearInterval(timerInterval);
   const root = document.getElementById('app-root');
+
+  // Evaluate any answered questions that haven't been checked via /api/diagnose yet
+  const diagnosePromises = [];
+  sessionQuestions.forEach(q => {
+    const ans = userAnswers[q.id];
+    if (ans && evaluatedAnswers[q.id] !== ans) {
+      diagnosePromises.push(
+        fetch('/api/diagnose', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            attendeeId: currentAttendee ? currentAttendee.id : null,
+            questionId: q.id,
+            studentAnswer: ans
+          })
+        }).then(res => {
+          if (res.ok) evaluatedAnswers[q.id] = ans;
+          return res;
+        })
+      );
+    }
+  });
+
+  if (diagnosePromises.length > 0) {
+    await Promise.allSettled(diagnosePromises);
+  }
 
   // Submit completion
   if (currentAttendee) {
@@ -1260,6 +1291,7 @@ async function startOpenPractice() {
     sessionQuestions = data.questions;
     activeQuestionIndex = 0;
     userAnswers = {};
+    evaluatedAnswers = {};
 
     showView('session', { code: 'PRACTICE' });
   } catch (err) {

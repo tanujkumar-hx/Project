@@ -211,7 +211,14 @@ function createServer() {
       // POST /api/diagnose
       if (method === 'POST' && pathname === '/api/diagnose') {
         const body = await parseBody(req);
-        const { attendeeId, questionId, studentAnswer } = body;
+        const {
+          attendeeId = null,
+          questionId,
+          studentAnswer,
+          sessionId = null,
+          sessionCode = null,
+          sessionMode = null
+        } = body;
         const question = await getQuestionById(questionId);
 
         if (!question) {
@@ -220,21 +227,21 @@ function createServer() {
 
         const diagnosis = await diagnoseConfusion(question, studentAnswer);
 
-        // Record in attendance telemetry if attendeeId provided
-        if (attendeeId) {
-          try {
-            await recordSubmission({
-              attendeeId,
-              questionId,
-              studentAnswer,
-              isCorrect: diagnosis.isCorrect,
-              whyConfused: diagnosis.whyConfused,
-              score: diagnosis.score
-            });
-          } catch (err) {
-            console.error('Submission recording error:', err.message);
-          }
-        }
+        // Save every evaluated answer (both registered room sessions and Free Practice)
+        await recordSubmission({
+          attendeeId,
+          questionId,
+          questionTitle: question.title,
+          topic: question.topic,
+          misconceptionKey: question.misconception_key,
+          sessionId,
+          sessionCode,
+          sessionMode,
+          studentAnswer,
+          isCorrect: diagnosis.isCorrect,
+          whyConfused: diagnosis.whyConfused,
+          score: diagnosis.score
+        });
 
         return sendJson(res, 200, diagnosis);
       }

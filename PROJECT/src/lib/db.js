@@ -172,7 +172,9 @@ async function ensureIndexes(db) {
     db.collection('sessions').createIndex({ code: 1 }, { unique: true }),
     db.collection('attendees').createIndex({ id: 1 }, { unique: true }),
     db.collection('attendees').createIndex({ session_id: 1 }),
-    db.collection('submissions').createIndex({ attendee_id: 1 })
+    db.collection('submissions').createIndex({ attendee_id: 1 }),
+    db.collection('submissions').createIndex({ topic: 1 }),
+    db.collection('submissions').createIndex({ session_id: 1 })
   ]).catch(() => {});
 }
 

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const { createServer } = require('../src/server');
-const { resetDb, closeDb } = require('../src/lib/db');
+const { resetDb, closeDb, getCollection } = require('../src/lib/db');
 const { seedDatabaseIfEmpty } = require('../src/lib/questions');
 
 function request(server, path, options = {}) {
@@ -117,6 +117,50 @@ test('HTTP API Server handles topics, session creation, student join, and diagno
     assert.strictEqual(analyticsRes.data.summary.totalSubmissions, 1);
     assert.strictEqual(analyticsRes.data.topMisconceptions.length, 1);
     assert.strictEqual(analyticsRes.data.topMisconceptions[0].topic, 'Computer Networks');
+
+    // 7. Submit Free Practice answers (attendeeId: null) and verify persistence + analytics aggregation
+    const freeCorrectRes = await request(app, '/api/diagnose', {
+      method: 'POST',
+      body: {
+        attendeeId: null,
+        questionId: 'os-1',
+        studentAnswer: 'Impose a strict global linear ordering on all resource types'
+      }
+    });
+    assert.strictEqual(freeCorrectRes.status, 200);
+    assert.strictEqual(freeCorrectRes.data.isCorrect, true);
+
+    const freeWrongRes = await request(app, '/api/diagnose', {
+      method: 'POST',
+      body: {
+        attendeeId: null,
+        questionId: 'os-1',
+        studentAnswer: 'Allow preemption of currently held resources'
+      }
+    });
+    assert.strictEqual(freeWrongRes.status, 200);
+    assert.strictEqual(freeWrongRes.data.isCorrect, false);
+
+    const submissionsCol = await getCollection('submissions');
+    const savedFreeSubs = await submissionsCol.find({ attendee_id: null }, { projection: { _id: 0 } }).toArray();
+    assert.strictEqual(savedFreeSubs.length, 2);
+    assert.strictEqual(savedFreeSubs[0].topic, 'Operating Systems');
+    assert.strictEqual(savedFreeSubs[0].is_correct, true);
+    assert.strictEqual(savedFreeSubs[0].score, 100);
+    assert.strictEqual(savedFreeSubs[0].session_id, 'free-practice');
+    assert.strictEqual(savedFreeSubs[0].session_code, 'PRACTICE');
+    assert.strictEqual(savedFreeSubs[0].session_mode, 'practice');
+
+    const updatedAnalyticsRes = await request(app, '/api/analytics');
+    assert.strictEqual(updatedAnalyticsRes.status, 200);
+    assert.strictEqual(updatedAnalyticsRes.data.summary.totalSubmissions, 3);
+    assert.strictEqual(updatedAnalyticsRes.data.summary.totalCorrect, 1);
+    assert.strictEqual(updatedAnalyticsRes.data.summary.overallAccuracy, 33);
+    const osStat = updatedAnalyticsRes.data.domainStats.find(d => d.topic === 'Operating Systems');
+    assert.strictEqual(osStat.attempts, 2);
+    assert.strictEqual(osStat.correctCount, 1);
+    assert.strictEqual(osStat.accuracy, 50);
+    assert.strictEqual(updatedAnalyticsRes.data.topMisconceptions.length, 2);
   } finally {
     app.close();
     await closeDb();
